@@ -151,6 +151,27 @@
         server: my-docker
         container: ukulele
 
+    - Sillon:
+        icon: mdi-album
+        href: https://vinyles.maxsandman.synology.me
+        description: Ma collection de vinyles
+        server: my-docker
+        container: sillon
+        widget:
+          type: customapi
+          url: http://192.168.1.10:8096/api/stats
+          headers:
+            X-API-Key: "{{HOMEPAGE_VAR_SILLON_KEY}}"
+          mappings:
+            - field: owned
+              label: Disques
+            - field: wish
+              label: Envies
+            - field: value
+              label: Cote
+              format: number
+              suffix: " €"
+
 - Outils:
     - Recyclarr:
         icon: recyclarr.png
