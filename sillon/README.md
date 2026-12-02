@@ -16,6 +16,9 @@ Design : piste A « Bac de nuit » (fond sombre, pochettes en avant, verdict en 
 - **Connexion par passkey** (Face ID / empreinte), session de 180 jours, mot de passe de secours, blocage après 5 essais ratés.
 - **Hors-ligne** : la collection reste consultable sans réseau (sous-sol de disquaire).
 - **Application installable** (PWA) sur l'écran d'accueil du téléphone.
+- **Version ordinateur** (écran de 900 px et plus) : menu latéral, grille large, **vue tableau triable** (titre, artiste, année, état, payé, cote, plus-value, date d'ajout), fiches et ajout sur deux colonnes, raccourci `/` pour chercher.
+- **Douchette USB** : sur ordinateur, *Ajouter un disque → Recherche*, puis scanner : un code tout en chiffres est traité comme un code-barres.
+- **Export CSV** (Réglages → Sauvegarde), lisible dans Excel ou Numbers.
 
 ## Architecture
 

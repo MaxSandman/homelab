@@ -320,6 +320,40 @@ def stats() -> dict[str, Any]:
     return out
 
 
+# --- export -----------------------------------------------------------------
+EXPORT_COLUMNS = [
+    ("status", "Statut"), ("artist", "Artiste"), ("title", "Titre"), ("year", "Année"), ("country", "Pays"),
+    ("label", "Label"), ("catno", "N° catalogue"), ("format", "Format"), ("barcode", "Code-barres"),
+    ("media_condition", "État disque"), ("sleeve_condition", "État pochette"), ("purchase_price", "Prix payé"),
+    ("purchase_date", "Date d'achat"), ("purchase_place", "Lieu d'achat"), ("cote_value", "Cote"),
+    ("cote_lowest", "Plus bas en vente"), ("cote_updated_at", "Cote mise à jour"), ("wish_priority", "Priorité envie"),
+    ("wish_max_price", "Prix max envie"), ("notes", "Notes"), ("discogs_release_id", "ID Discogs"),
+    ("created_at", "Ajouté le"),
+]
+
+
+def export_csv() -> str:
+    """CSV séparé par des points-virgules (Excel en français), avec BOM pour les accents."""
+    import csv
+    import io
+
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter=";")
+    writer.writerow([label for _, label in EXPORT_COLUMNS])
+    labels = {"owned": "Possédé", "wish": "Envie"}
+    for rec in list_records():
+        row = []
+        for key, _ in EXPORT_COLUMNS:
+            val = rec.get(key)
+            if key == "status":
+                val = labels.get(val, val)
+            elif isinstance(val, float):
+                val = f"{val:.2f}".replace(".", ",")
+            row.append("" if val is None else val)
+        writer.writerow(row)
+    return "\ufeff" + buf.getvalue()
+
+
 # --- import Discogs ---------------------------------------------------------
 import_state: dict[str, Any] = {"running": False, "done": 0, "added": 0, "skipped": 0, "error": None, "kind": None}
 

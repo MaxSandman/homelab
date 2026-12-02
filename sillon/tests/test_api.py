@@ -222,6 +222,15 @@ def test_passkey_options(logged):
     assert bad.status_code == 401
 
 
+def test_export_csv(logged):
+    r = logged.get("/api/export.csv")
+    assert r.status_code == 200
+    assert "attachment" in r.headers["content-disposition"]
+    text = r.content.decode("utf-8-sig")
+    assert text.splitlines()[0].startswith("Statut;Artiste;Titre")
+    assert "Massive Attack;Mezzanine" in text
+
+
 def test_logout(logged):
     assert logged.post("/api/auth/logout").status_code == 200
     assert logged.get("/api/records").status_code == 401

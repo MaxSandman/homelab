@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response as RawResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import auth, services
@@ -264,6 +264,15 @@ async def release(release_id: int) -> dict[str, Any]:
 @app.get("/api/stats", dependencies=[Depends(auth.require_user_or_key)])
 def stats() -> dict[str, Any]:
     return services.stats()
+
+
+@app.get("/api/export.csv", dependencies=[user])
+def export_csv() -> RawResponse:
+    body = services.export_csv()
+    return RawResponse(
+        body, media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="sillon-vinyles.csv"'},
+    )
 
 
 @app.post("/api/import", dependencies=[user])

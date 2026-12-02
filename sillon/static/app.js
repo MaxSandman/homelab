@@ -108,7 +108,7 @@
     [/^#\/ajoute\/(\d+)$/, viewDone, 'scan'],
     [/^#\/manuel$/, viewManual, 'scan'],
     [/^#\/bilan$/, viewBilan, 'bilan'],
-    [/^#\/reglages$/, viewSettings, 'bilan'],
+    [/^#\/reglages$/, viewSettings, 'reglages'],
     [/^#\/disque\/(\d+)$/, viewRecord, null],
     [/^#\/disque\/(\d+)\/(modifier|achat)$/, viewEdit, null],
   ];
@@ -138,37 +138,103 @@
   }
 
   // --- vues : collection & envies -------------------------------------------
+  const isDesktop = () => window.matchMedia('(min-width: 900px)').matches;
+  const gainOf = (r) => (r.cote_value != null && r.purchase_price != null ? r.cote_value - r.purchase_price : null);
+  const byNum = (k) => (a, b) => (a[k] ?? -Infinity) - (b[k] ?? -Infinity);
+  const SORTS = {
+    artist: ['Artiste', (a, b) => a.artist.localeCompare(b.artist, 'fr', { sensitivity: 'base' }) || (a.year || 0) - (b.year || 0)],
+    title: ['Titre', (a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' })],
+    recent: ['Ajout récent', (a, b) => (a.created_at || '').localeCompare(b.created_at || '')],
+    year: ['Année', byNum('year')],
+    paid: ['Prix payé', byNum('purchase_price')],
+    cote: ['Cote', byNum('cote_value')],
+    gain: ['Plus-value', (a, b) => (gainOf(a) ?? -Infinity) - (gainOf(b) ?? -Infinity)],
+  };
+  // Sens par défaut : croissant pour le texte, décroissant pour les nombres et les dates
+  const DESC_FIRST = new Set(['recent', 'paid', 'cote', 'gain']);
+
   async function viewCollection() {
     const all = (await loadRecords()).filter((r) => r.status === 'owned');
+    const prefs = { sort: 'artist', desc: false, mode: 'grid', ...(store.get('sillon.collectionPrefs') || {}) };
+    if (!SORTS[prefs.sort]) prefs.sort = 'artist';
     const showPasskeyHint = state.me.passkeys === 0 && window.PublicKeyCredential && !store.get('sillon.hidePasskeyHint');
+    const gridIcon = '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><rect x="14" y="14" width="6" height="6"/></svg>';
+    const listIcon = '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
     view.innerHTML = `
-      <div class="head"><h1>Collection</h1><span class="count">${all.length}</span></div>
-      ${showPasskeyHint ? `<div class="verdict wish" style="margin-top:0;margin-bottom:14px"><b>Connexion par Face ID ou empreinte</b>
+      <div class="head"><h1>Collection</h1><span class="count">${plural(all.length, 'disque', 'disques')}</span></div>
+      ${showPasskeyHint ? `<div class="verdict wish" style="margin-top:0;margin-bottom:14px;max-width:820px"><b>Connexion par Face ID ou empreinte</b>
         <div class="small" style="color:#e6ecff">Active une passkey pour ne plus taper ton mot de passe.</div>
         <div class="btns"><a class="btn" href="#/reglages">Activer</a><button class="btn ghost" id="hideHint">Plus tard</button></div></div>` : ''}
-      <label class="search">${icon.search}<input id="q" type="search" placeholder="Je l'ai ? Artiste, titre, label…" autocomplete="off" enterkeyhint="search"></label>
+      <div class="toolbar">
+        <label class="search">${icon.search}<input id="q" type="search" placeholder="Je l'ai ? Artiste, titre, label…" autocomplete="off" enterkeyhint="search"></label>
+        <select id="sort" aria-label="Trier par">${Object.entries(SORTS).map(([k, [label]]) => `<option value="${k}"${k === prefs.sort ? ' selected' : ''}>${label}</option>`).join('')}</select>
+        <div class="views desk-only" role="group" aria-label="Affichage">
+          <button data-mode="grid" class="${prefs.mode === 'grid' ? 'on' : ''}" aria-label="Grille">${gridIcon}</button>
+          <button data-mode="table" class="${prefs.mode === 'table' ? 'on' : ''}" aria-label="Liste">${listIcon}</button>
+        </div>
+      </div>
       <div id="grid"></div>`;
     const grid = view.querySelector('#grid');
-    const draw = (items) => {
+    const q = view.querySelector('#q');
+    const save = () => store.set('sillon.collectionPrefs', prefs);
+
+    const table = (items) => {
+      const th = (key, label, cls = '') => `<th class="${cls}">${key ? `<button data-sort="${key}" class="${prefs.sort === key ? 'on' : ''}">${label}${prefs.sort === key ? (prefs.desc ? ' ↓' : ' ↑') : ''}</button>` : label}</th>`;
+      return `<div class="table-wrap"><table class="records"><thead><tr>
+        ${th('', '')}${th('title', 'Titre')}${th('artist', 'Artiste')}${th('year', 'Année', 'n')}${th('', 'Label · n°')}${th('', 'État')}
+        ${th('paid', 'Payé', 'n')}${th('cote', 'Cote', 'n')}${th('gain', '+/−', 'n')}${th('recent', 'Ajouté', 'n')}
+      </tr></thead><tbody>${items.map((r) => {
+        const g = gainOf(r);
+        return `<tr data-id="${r.id}"><td>${coverHtml(r)}</td><td class="t">${esc(r.title)}</td><td>${esc(r.artist)}</td><td class="n">${esc(r.year || '')}</td>
+          <td class="mute">${esc([r.label, r.catno].filter(Boolean).join(' · '))}</td><td>${esc([r.media_condition, r.sleeve_condition].filter(Boolean).join(' / '))}</td>
+          <td class="n">${money(r.purchase_price)}</td><td class="n">${money(r.cote_value)}</td>
+          <td class="n ${g == null ? '' : g >= 0 ? 'up' : 'down'}">${g == null ? '—' : `${g >= 0 ? '+' : '−'}${money(Math.abs(g))}`}</td>
+          <td class="n mute">${esc(fmtDate(r.created_at))}</td></tr>`;
+      }).join('')}</tbody></table></div>`;
+    };
+
+    const draw = () => {
       if (!all.length) {
         grid.innerHTML = `<div class="empty"><p>Aucun disque pour l'instant.</p>
           <a class="btn green" href="#/scan">Scanner mon premier vinyle</a>
           <a class="btn ghost" href="#/reglages">Importer depuis Discogs</a></div>`;
         return;
       }
+      const text = q.value.trim();
+      const items = (text ? localMatches(text).filter((r) => r.status === 'owned') : all.slice()).sort(SORTS[prefs.sort][1]);
+      if (prefs.desc) items.reverse();
       if (!items.length) {
-        const q = view.querySelector('#q').value.trim();
-        grid.innerHTML = `<div class="empty"><p><b>Pas dans ta collection.</b></p><p class="small">Aucun disque ne correspond à « ${esc(q)} ».</p>
+        grid.innerHTML = `<div class="empty"><p><b>Pas dans ta collection.</b></p><p class="small">Aucun disque ne correspond à « ${esc(text)} ».</p>
           <a class="btn ghost" href="#/scan" id="searchDiscogs">Chercher sur Discogs</a></div>`;
-        grid.querySelector('#searchDiscogs').onclick = () => { state.pendingQuery = q; };
+        grid.querySelector('#searchDiscogs').onclick = () => { state.pendingQuery = text; state.scanMode = 'text'; };
+        return;
+      }
+      if (prefs.mode === 'table' && isDesktop()) {
+        grid.innerHTML = table(items);
+        grid.querySelectorAll('tbody tr').forEach((tr) => { tr.onclick = () => { location.hash = `#/disque/${tr.dataset.id}`; }; });
+        grid.querySelectorAll('th button').forEach((b) => {
+          b.onclick = () => {
+            if (prefs.sort === b.dataset.sort) prefs.desc = !prefs.desc;
+            else { prefs.sort = b.dataset.sort; prefs.desc = DESC_FIRST.has(prefs.sort); }
+            view.querySelector('#sort').value = prefs.sort;
+            save(); draw();
+          };
+        });
         return;
       }
       grid.innerHTML = `<div class="grid">${items.map((r) => `
         <a class="tile" href="#/disque/${r.id}">${coverHtml(r)}<div class="t">${esc(r.title)}</div><div class="a">${esc(r.artist)}</div></a>`).join('')}</div>`;
     };
-    draw(all);
-    const q = view.querySelector('#q');
-    q.addEventListener('input', () => draw(q.value.trim() ? localMatches(q.value).filter((r) => r.status === 'owned') : all));
+    draw();
+    q.addEventListener('input', draw);
+    view.querySelector('#sort').onchange = (e) => { prefs.sort = e.target.value; prefs.desc = DESC_FIRST.has(prefs.sort); save(); draw(); };
+    view.querySelectorAll('.views button').forEach((b) => {
+      b.onclick = () => {
+        prefs.mode = b.dataset.mode; save();
+        view.querySelectorAll('.views button').forEach((x) => x.classList.toggle('on', x === b));
+        draw();
+      };
+    });
     const hide = view.querySelector('#hideHint');
     if (hide) hide.onclick = () => { store.set('sillon.hidePasskeyHint', true); router(); };
   }
@@ -253,7 +319,7 @@
 
   async function viewScan() {
     await loadRecords();
-    const mode = state.scanMode || 'barcode';
+    const mode = state.scanMode || (isDesktop() && !window.matchMedia('(pointer: coarse)').matches ? 'text' : 'barcode');
     view.innerHTML = `
       <div class="head"><h1>Scan</h1></div>
       <div class="seg" role="tablist">
@@ -270,7 +336,8 @@
       pane.innerHTML = `
         <div class="camera" id="cam"><video playsinline muted></video><div class="frame"></div><div class="msg" id="camMsg">Vise le code-barres au dos de la pochette</div></div>
         <form class="manual" id="manual"><input id="ean" inputmode="numeric" pattern="[0-9 ]*" placeholder="Ou tape le code (EAN)" autocomplete="off"><button>Chercher</button></form>
-        <p class="small">Pas de code-barres ? Passe en mode <b>Recherche</b> avec l'artiste, le titre ou le numéro de catalogue gravé près du rond central.</p>`;
+        <p class="small">Pas de code-barres ? Passe en mode <b>Recherche</b> avec l'artiste, le titre ou le numéro de catalogue gravé près du rond central.</p>
+        <p class="small desk-only">Une douchette USB marche aussi : clique dans le champ et scanne le disque.</p>`;
       pane.querySelector('#manual').onsubmit = (e) => {
         e.preventDefault();
         const code = pane.querySelector('#ean').value.replace(/\D/g, '');
@@ -297,7 +364,7 @@
     }
 
     pane.innerHTML = `
-      <form id="tform"><label class="search">${icon.search}<input id="tq" type="search" placeholder="Artiste, titre ou n° de catalogue" autocomplete="off" enterkeyhint="search"></label></form>
+      <form id="tform"><label class="search">${icon.search}<input id="tq" type="search" placeholder="Artiste, titre, n° de catalogue ou code-barres" autocomplete="off" enterkeyhint="search"></label></form>
       <div id="local"></div>
       <a class="link" href="#/manuel">Ajouter un disque à la main</a>`;
     const input = pane.querySelector('#tq');
@@ -315,6 +382,8 @@
       e.preventDefault();
       const q = input.value.trim();
       if (!q) return;
+      // Que des chiffres : c'est un code-barres (tapé ou envoyé par une douchette USB)
+      if (/^\d{8,14}$/.test(q.replace(/\s/g, ''))) return runSearch({ barcode: q.replace(/\s/g, '') }, q);
       runSearch({ q }, `« ${q} »`);
     };
     input.focus();
@@ -343,15 +412,17 @@
     const top = results[0];
     view.innerHTML = `
       ${back('#/scan', 'Nouveau scan')}
+      <div class="detail"><div class="detail-side">
       ${top ? `<div class="hero-cover">${coverHtml(v.record || top)}</div>` : ''}
       ${verdictBlock(v, results.length)}
       ${top ? `<div class="title-block"><h1>${esc((v.record || top).title)}</h1><div class="a">${esc((v.record || top).artist)}</div></div>` : `<p class="small">Recherche : ${esc(s.label)}. Essaie avec l'artiste et le titre, ou ajoute-le à la main.</p><a class="btn ghost" href="#/manuel">Ajouter à la main</a>`}
+      </div><div class="detail-main">
       ${results.length ? `<h2>Choisis le bon pressage</h2><div class="list" id="cands">${results.map((r) => `
         <button class="item${r.release_id === selected ? ' sel' : ''}" data-id="${r.release_id}">${coverHtml(r)}
           <div><div class="t">${esc(r.title)}</div><div class="a">${esc(pressing(r) || r.format)}</div></div>
           ${r.mine ? `<span class="badge ${r.mine}">${r.mine === 'exact' ? 'À moi' : r.mine === 'album' ? 'Album à moi' : 'Envie'}</span>` : '<span></span>'}
         </button>`).join('')}</div>` : ''}
-      <div id="actions"></div>`;
+      <div id="actions"></div></div></div>`;
     const actions = view.querySelector('#actions');
     const drawActions = () => {
       if (!selected) { actions.innerHTML = ''; return; }
@@ -453,20 +524,24 @@
     const draw = () => {
       view.innerHTML = `
         ${back(state.scan ? '#/resultat' : '#/scan')}
-        <div style="display:grid;grid-template-columns:96px minmax(0,1fr);gap:14px;align-items:center;margin-top:4px">
+        <div class="detail"><div class="detail-side">
+        <div class="hero-cover desk-only">${coverHtml(rel)}</div>
+        <div class="mob-only" style="display:grid;grid-template-columns:96px minmax(0,1fr);gap:14px;align-items:center;margin-top:4px">
           ${coverHtml(rel)}
           <div class="title-block"><h1 style="margin-top:0;font-size:22px">${esc(rel.title)}</h1><div class="a" style="font-size:16px">${esc(rel.artist)}</div></div>
         </div>
+        <div class="title-block desk-only"><h1>${esc(rel.title)}</h1><div class="a">${esc(rel.artist)}</div></div>
         <div class="chips">${[rel.country, rel.year, rel.label, rel.catno, rel.format].filter(Boolean).map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>
         ${rel.mine === 'exact' ? '<div class="verdict exact"><strong>Déjà dans ta collection</strong>Ce sera un doublon.</div>' : rel.mine === 'album' ? '<div class="verdict album"><strong>Tu as cet album</strong>Dans un autre pressage.</div>' : ''}
-        <div class="seg" style="margin-top:16px"><button data-s="owned" class="${status === 'owned' ? 'on' : ''}">Je l'ai acheté</button><button data-s="wish" class="${status === 'wish' ? 'on' : ''}">Envie</button></div>
+        </div><div class="detail-main">
+        <div class="seg" id="statusSeg" style="margin-top:16px"><button data-s="owned" class="${status === 'owned' ? 'on' : ''}">Je l'ai acheté</button><button data-s="wish" class="${status === 'wish' ? 'on' : ''}">Envie</button></div>
         <form class="form" id="addForm">
           ${status === 'owned' ? `<div class="cote-live" id="cote"></div>${ownedFields()}` : wishFields()}
           <div class="field"><label for="f-notes">Notes</label><textarea id="f-notes" placeholder="Vinyle couleur, signé, à nettoyer…"></textarea></div>
           <button class="btn green" id="save">${status === 'owned' ? 'Ajouter à ma collection' : 'Ajouter à mes envies'}</button>
           <div class="error" id="err"></div>
-        </form>`;
-      view.querySelectorAll('.seg[style] button').forEach((b) => { b.onclick = () => { status = b.dataset.s; draw(); }; });
+        </form></div></div>`;
+      view.querySelectorAll('#statusSeg button').forEach((b) => { b.onclick = () => { status = b.dataset.s; draw(); }; });
       const form = view.querySelector('#addForm');
       bindPrio(form);
       coteLive(form, rel.prices);
@@ -558,7 +633,9 @@
     view.innerHTML = `
       <div class="head" style="margin-bottom:4px">${back(owned ? '#/' : '#/envies', owned ? 'Collection' : 'Envies')}
         <a class="icon-btn" href="#/disque/${r.id}/modifier" aria-label="Modifier">${icon.edit}</a></div>
+      <div class="detail"><div class="detail-side">
       <div class="hero-cover">${coverHtml(r)}</div>
+      </div><div class="detail-main">
       <div class="title-block"><h1>${esc(r.title)}</h1><div class="a">${esc(r.artist)}</div></div>
       <div class="chips">${[r.country, r.year, r.label, r.catno, r.format].filter(Boolean).map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>
       ${owned ? `
@@ -589,7 +666,7 @@
         <div class="small" style="margin-top:8px">${r.cote_updated_at ? `Mise à jour le ${fmtDate(r.cote_updated_at)}` : 'Jamais mise à jour'}</div>
         <div class="btns"><button class="btn ghost" id="refresh">Actualiser la cote</button><a class="btn ghost" href="https://www.discogs.com/release/${Number(r.discogs_release_id)}" rel="noopener" target="_blank">Voir sur Discogs</a></div>` : ''}
       <button class="btn danger" id="del" style="margin-top:28px">Supprimer</button>
-      <div id="confirm"></div>`;
+      <div id="confirm"></div></div></div>`;
     const refresh = view.querySelector('#refresh');
     if (refresh) refresh.onclick = async () => {
       refresh.disabled = true; refresh.textContent = 'Actualisation…';
@@ -684,6 +761,9 @@
       ${state.me.discogs ? `<p class="small">Récupère ta collection et ta wantlist Discogs. Les disques déjà présents sont ignorés.</p>
         <div class="btns"><button class="btn ghost" data-imp="collection">Collection</button><button class="btn ghost" data-imp="wantlist">Wantlist</button></div>
         <div id="impState" class="small" style="margin-top:10px"></div>` : '<p class="small">Ajoute ton token Discogs (DISCOGS_TOKEN) dans le fichier .env du NAS pour activer la recherche et l\'import.</p>'}
+      <h2>Sauvegarde</h2>
+      <p class="small">Toute ta collection et tes envies dans un fichier CSV (ouvrable dans Excel ou Numbers).</p>
+      <a class="btn ghost" href="/api/export.csv" download style="max-width:520px">Exporter en CSV</a>
       <h2>Session</h2>
       <button class="btn danger" id="logout">Se déconnecter</button>
       <p class="small" style="margin-top:20px">Sillon · données stockées sur ton NAS</p>`;
@@ -839,6 +919,13 @@
       }
     }
     window.addEventListener('hashchange', router);
+    document.addEventListener('keydown', (e) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
+      if (e.key === '/' && !typing) {
+        const field = document.querySelector('#q, #tq');
+        if (field) { e.preventDefault(); field.focus(); }
+      }
+    });
     router();
   }
 

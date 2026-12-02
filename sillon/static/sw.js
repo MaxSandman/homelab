@@ -1,5 +1,5 @@
 /* Service worker : met en cache l'interface et les pochettes pour l'usage hors-ligne. */
-const VERSION = 'sillon-v1';
+const VERSION = 'sillon-v2';
 const SHELL = ['/', '/static/style.css', '/static/app.js', '/static/vendor/zxing.min.js', '/static/icons/icon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
