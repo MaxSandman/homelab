@@ -1,6 +1,8 @@
 # Homelab
 
-Configuration du dashboard Homepage pour NAS Synology DS218.
+Configuration du dashboard Homepage pour NAS Synology DS218+ (Intel Celeron J3355, 10 Go de RAM).
+
+L'application « Sillon » (gestion de la collection de vinyles, tuile *Perso*, port 8096) est dans [`sillon/`](sillon/README.md).
 
 L'application « Ukulélé Facile » (tuile *Perso* du Homepage, port 8095) vit dans son propre dépôt : [MaxSandman/yukulele](https://github.com/MaxSandman/yukulele).
 
